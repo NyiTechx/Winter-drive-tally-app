@@ -97,7 +97,7 @@
       border-radius: 16px;
       padding: 24px;
       display: grid;
-      grid-template-columns: 1.4fr 1fr;
+      grid-template-columns: 1.25fr 1.15fr;
       gap: 20px;
       align-items: center;
       margin-bottom: 16px;
@@ -119,15 +119,19 @@
     }
     .prizes {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 10px;
     }
     .prize-box {
       background: rgba(255, 255, 255, 0.12);
       border: 1px solid rgba(255, 255, 255, 0.2);
       border-radius: 12px;
-      padding: 12px;
+      padding: 12px 10px;
       text-align: center;
+    }
+    .prize-box.featured {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(252, 211, 77, 0.65);
     }
     .prize-box strong { display: block; font-size: 14px; margin-bottom: 2px; }
     .prize-box span { font-size: 11px; color: #bfdbfe; }
@@ -266,6 +270,11 @@
     }
     .btn-primary:hover { background: var(--blue-hover); }
     .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-gold {
+      background: #d97706;
+      color: #fff;
+    }
+    .btn-gold:hover { background: #b45309; }
     .btn-outline {
       background: #fff;
       border: 1px solid #cbd5e1;
@@ -370,7 +379,7 @@
     th { background: #f8fafc; font-weight: 700; color: #334155; }
     .hidden { display: none !important; }
     @media (max-width: 720px) {
-      .hero, .grid-2, .grid-3, .grid-4, .stats-grid {
+      .hero, .prizes, .grid-2, .grid-3, .grid-4, .stats-grid {
         grid-template-columns: 1fr;
       }
     }
@@ -383,7 +392,7 @@
         <div class="brand-icon">❄</div>
         <div>
           <div class="brand-title">Winter Great Drive</div>
-          <div class="brand-sub">Limited to 50 Adults &amp; 50 Kids • PS5 &amp; TV Raffle</div>
+          <div class="brand-sub">Limited to 50 Adults &amp; 50 Kids • PS5, 55" TV &amp; $250 Flyy Global Giveaway</div>
         </div>
       </div>
       <nav class="nav-tabs">
@@ -400,7 +409,7 @@
         <div>
           <div class="cap-pill">Limited Drop • 50 Adults &amp; 50 Kids Only (100 Total)</div>
           <h1>Sign Up for Winter Gear &amp; the Holiday Raffle</h1>
-          <p>First come, first served! Claim coats, gloves, and hats for your household and enter our exclusive 100-person raffle for a PlayStation 5 or 55" Smart TV—plus <strong>+1 bonus ticket</strong> for every 2 friends who claim spots with your share code.</p>
+          <p>First come, first served! Claim coats, gloves, and hats for your household and enter our exclusive 100-person raffle for a PlayStation 5, 55" Smart TV, or a <strong>$250 Giveaway at Flyy Global</strong>—plus <strong>+1 bonus ticket</strong> for every 2 friends who claim spots with your share code.</p>
         </div>
         <div class="prizes">
           <div class="prize-box">
@@ -410,6 +419,10 @@
           <div class="prize-box">
             <strong>55" 4K Smart TV</strong>
             <span>Grand Prize #2</span>
+          </div>
+          <div class="prize-box featured">
+            <strong>$250 Giveaway</strong>
+            <span>At Flyy Global</span>
           </div>
         </div>
       </div>
@@ -489,14 +502,14 @@
           <div class="card-header">
             <div class="step-title">
               <span class="step-badge">3</span>
-              <span>PS5 &amp; 55" Smart TV Raffle</span>
+              <span>PS5, 55" Smart TV &amp; $250 Flyy Global Giveaway</span>
             </div>
           </div>
 
           <label class="raffle-toggle">
             <input id="raffle_opt_in" type="checkbox" checked />
             <div>
-              <strong>Enter my household into the free PS5 &amp; 55" Smart TV raffle</strong>
+              <strong>Enter my household into the free PS5, 55" Smart TV &amp; $250 Flyy Global giveaway</strong>
               <div style="font-size:12px; color:#475569;">Capped at the first 50 adults &amp; 50 kids! You receive 1 entry automatically, plus 1 bonus ticket for every 2 friends who register using your unique Share Code.</div>
             </div>
           </label>
@@ -544,6 +557,7 @@
           <div style="display:flex; flex-wrap:wrap; gap:10px;">
             <button type="button" class="btn btn-primary" onclick="drawWinner('ps5')">Draw PlayStation 5 Winner</button>
             <button type="button" class="btn btn-primary" onclick="drawWinner('tv')">Draw 55" Smart TV Winner</button>
+            <button type="button" class="btn btn-gold" onclick="drawWinner('flyy250')">Draw $250 Flyy Global Winner</button>
           </div>
           <div id="draw-result" style="margin-top:12px;"></div>
         </div>
@@ -941,7 +955,12 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Draw failed.");
-        const label = prize === "ps5" ? "PlayStation 5" : '55" 4K Smart TV';
+        const prizeLabels = {
+          ps5: "PlayStation 5",
+          tv: '55" 4K Smart TV',
+          flyy250: "$250 Giveaway at Flyy Global",
+        };
+        const label = prizeLabels[prize] || prize;
         box.innerHTML = `
           <div class="alert alert-success">
             <strong>${label} Winner:</strong> ${data.winner_name} (${data.winner_phone}) — Code <strong>${data.share_code}</strong> (${data.tickets_held} of ${data.pool_size} tickets)
