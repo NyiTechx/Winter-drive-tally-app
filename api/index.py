@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Winter Great Drive API", version="2.2.0")
+app = FastAPI(title="Winter Great Drive API", version="2.3.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -188,7 +188,11 @@ def serve_home():
         index_path = os.path.join(os.path.dirname(__file__), "..", "index.html")
     if os.path.exists(index_path):
         with open(index_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), status_code=200)
+            return HTMLResponse(
+                content=f.read(),
+                status_code=200,
+                headers={"Cache-Control": "no-store, max-age=0"},
+            )
     return HTMLResponse(content="<h1>Winter Great Drive API is running</h1><p>index.html not found.</p>", status_code=200)
 
 
@@ -454,61 +458,38 @@ def admin_totals(x_admin_pin: Optional[str] = Header(default=None)):
     }
 
 
-@app.post("/api/admin/draw")
-def admin_draw(payload: DrawRequest, x_admin_pin: Optional[str] = Header(default=None)):
+@app.delete("/api/admin/families/{family_id}")
+def admin_delete_family(family_id: int, x_admin_pin: Optional[str] = Header(default=None)):
     require_admin(x_admin_pin)
-    families = _fetch_all_families()
-    pool = []
-    for fam in families:
-        for _ in range(fam["raffle_tickets"]):
-            pool.append(fam)
+    init_db()
+    conn, is_pg = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(p_sql("SELECT referred_by FROM families WHERE id = ?", is_pg), (family_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Household not found.")
 
-    if not pool:
-        raise HTTPException(status_code=400, detail="No eligible raffle tickets in the pool yet.")
+        ref_code = row["referred_by"]
+        if ref_code:
+            if is_pg:
+                cur.execute(
+                    "UPDATE families SET referral_count = GREATEST(0, referral_count - 1) WHERE share_code = %s",
+                    (ref_code,),
+                )
+            else:
+                cur.execute(
+                    "UPDATE families SET referral_count = MAX(0, referral_count - 1) WHERE share_code = ?",
+                    (ref_code,),
+                )
 
-    winner = random.choice(pool)
-    return {
-        "prize": payload.prize,
-        "winner_name": winner["parents"][0]["name"] if winner["parents"] else "Participant",
-        "winner_phone": winner["formatted_phone"],
-        "share_code": winner["share_code"],
-        "tickets_held": winner["raffle_tickets"],
-        "pool_size": len(pool),
-    }
+        cur.execute(p_sql("DELETE FROM families WHERE id = ?", is_pg), (family_id,))
+        conn.commit()
+        return {"deleted": True, "id": family_id}
+    finally:
+        conn.close()
 
 
-@app.get("/api/admin/export-csv")
-def admin_export_csv(x_admin_pin: Optional[str] = Header(default=None)):
+@app.post("/api/admin/reset")
+def admin_reset_all(x_admin_pin: Optional[str] = Header(default=None)):
     require_admin(x_admin_pin)
-    families = _fetch_all_families()
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow([
-        "Primary Contact", "Phone", "Address", "City", "ZIP", "Parents", "Kids",
-        "Share Code", "Referred By", "Referrals", "Raffle Opt-In", "Raffle Tickets", "Sizes Detail"
-    ])
-    for fam in families:
-        detail = " | ".join(
-            [f"P{i+1}:{p['name']}(Coat:{p['coat']}/Glove:{p['glove']}/Hat:{p['hat']})" for i, p in enumerate(fam["parents"])]
-            + [f"K{i+1}:{k['name']}(Coat:{k['coat']}/Glove:{k['glove']}/Hat:{k['hat']})" for i, k in enumerate(fam["kids"])]
-        )
-        writer.writerow([
-            fam["parents"][0]["name"] if fam["parents"] else "",
-            fam["formatted_phone"],
-            fam["address"],
-            fam["city"],
-            fam["zip_code"],
-            len(fam["parents"]),
-            len(fam["kids"]),
-            fam["share_code"],
-            fam["referred_by"] or "",
-            fam["referral_count"],
-            "Yes" if fam["raffle_opt_in"] else "No",
-            fam["raffle_tickets"],
-            detail,
-        ])
-    return Response(
-        content=buf.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="winter_great_drive_signups.csv"'},
-    )
