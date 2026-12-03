@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="Winter Great Drive API", version="2.1.0")
+app = FastAPI(title="Winter Great Drive API", version="2.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -178,7 +178,7 @@ class RegisterRequest(BaseModel):
 
 
 class DrawRequest(BaseModel):
-    prize: str = Field(..., pattern="^(ps5|tv)$")
+    prize: str = Field(..., pattern="^(ps5|tv|flyy250)$")
 
 
 @app.get("/", response_class=HTMLResponse)
