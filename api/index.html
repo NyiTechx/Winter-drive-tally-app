@@ -181,6 +181,7 @@
     }
     .card-header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
@@ -275,6 +276,25 @@
       color: #fff;
     }
     .btn-gold:hover { background: #b45309; }
+    .btn-danger {
+      background: #dc2626;
+      color: #fff;
+      font-size: 12px;
+      padding: 7px 12px;
+    }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-danger-sm {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fca5a5;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 7px;
+    }
+    .btn-danger-sm:hover {
+      background: #dc2626;
+      color: #fff;
+    }
     .btn-outline {
       background: #fff;
       border: 1px solid #cbd5e1;
@@ -375,6 +395,7 @@
       text-align: left;
       padding: 9px 10px;
       border-bottom: 1px solid var(--border);
+      vertical-align: middle;
     }
     th { background: #f8fafc; font-weight: 700; color: #334155; }
     .hidden { display: none !important; }
@@ -538,7 +559,7 @@
     <section id="tab-admin" class="hidden">
       <div class="card" id="admin-lock-card">
         <div class="step-title" style="margin-bottom:8px;">Organizer Totals &amp; Raffle Control</div>
-        <p style="font-size:13px; color:var(--muted); margin-top:0;">Enter the organizer PIN to view live coat/glove/hat totals, export CSV, or draw raffle winners.</p>
+        <p style="font-size:13px; color:var(--muted); margin-top:0;">Enter the organizer PIN to view live coat/glove/hat totals, export CSV, delete test accounts, or draw raffle winners.</p>
         <div style="display:flex; gap:10px; max-width:360px;">
           <input id="admin-pin-input" type="password" placeholder="Admin PIN" />
           <button type="button" class="btn btn-primary" onclick="loadAdmin()">Unlock</button>
@@ -551,8 +572,11 @@
 
         <div class="card">
           <div class="card-header">
-            <div class="step-title">Raffle Winner Drawing &amp; Export</div>
-            <button type="button" class="btn btn-outline" onclick="exportCsv()">Download CSV</button>
+            <div class="step-title">Raffle Winner Drawing &amp; Reset</div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button type="button" class="btn btn-outline" onclick="exportCsv()">Download CSV</button>
+              <button type="button" class="btn btn-danger" onclick="resetAllSignups()">Restart Count (Delete All)</button>
+            </div>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:10px;">
             <button type="button" class="btn btn-primary" onclick="drawWinner('ps5')">Draw PlayStation 5 Winner</button>
@@ -579,6 +603,7 @@
                   <th>Code</th>
                   <th>Tickets</th>
                   <th>Sizes</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody id="families-tbody"></tbody>
@@ -783,6 +808,7 @@
       document.querySelectorAll(".nav-tab").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.tab === name);
       });
+      if (name === "signup") loadSpots();
     }
 
     async function submitSignup(e) {
@@ -886,58 +912,102 @@
       }
     }
 
+    async function fetchAndRenderAdmin(pin) {
+      const res = await fetch("/api/admin/totals", {
+        headers: { "X-Admin-Pin": pin },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Invalid PIN.");
+
+      savedAdminPin = pin;
+      document.getElementById("admin-lock-card").classList.add("hidden");
+      document.getElementById("admin-dashboard").classList.remove("hidden");
+
+      document.getElementById("admin-stats").innerHTML = `
+        <div class="stat-card"><span>Adults Claimed</span><strong>${data.parent_count} / ${data.max_adults}</strong></div>
+        <div class="stat-card"><span>Kids Claimed</span><strong>${data.kid_count} / ${data.max_kids}</strong></div>
+        <div class="stat-card"><span>Total Spots</span><strong>${data.total_people} / ${data.max_total}</strong></div>
+        <div class="stat-card"><span>Raffle Tickets</span><strong>${data.total_tickets}</strong></div>
+      `;
+
+      const categories = [
+        { title: "Coats", map: data.size_counts.coats },
+        { title: "Gloves", map: data.size_counts.gloves },
+        { title: "Hats", map: data.size_counts.hats },
+      ];
+      document.getElementById("size-tables").innerHTML = categories.map(c => {
+        const rows = Object.entries(c.map)
+          .map(([sz, cnt]) => `<tr><td>${sz}</td><td><strong>${cnt}</strong></td></tr>`)
+          .join("") || `<tr><td colspan="2" style="color:var(--muted);">None yet</td></tr>`;
+        return `<table><thead><tr><th>${c.title} Size</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }).join("");
+
+      document.getElementById("families-tbody").innerHTML = data.families.length
+        ? data.families.map(f => {
+            const contact = f.parents[0]?.name || "";
+            const sizes = [...f.parents, ...f.kids]
+              .map(p => `${p.name} (${p.coat}/${p.glove}/${p.hat})`)
+              .join(", ");
+            const addr = [f.address, f.city, f.zip_code].filter(Boolean).join(", ");
+            return `
+              <tr>
+                <td><strong>${contact}</strong></td>
+                <td>${f.formatted_phone}</td>
+                <td>${addr || "-"}</td>
+                <td><strong>${f.share_code}</strong></td>
+                <td>${f.raffle_tickets}</td>
+                <td>${sizes}</td>
+                <td><button type="button" class="btn btn-danger-sm" onclick="deleteFamily(${f.id})">Delete</button></td>
+              </tr>
+            `;
+          }).join("")
+        : `<tr><td colspan="7" style="color:var(--muted); text-align:center; padding:16px;">No households registered yet (50 adult &amp; 50 kid spots open).</td></tr>`;
+    }
+
     async function loadAdmin() {
       const pin = document.getElementById("admin-pin-input").value.trim();
       const errBox = document.getElementById("admin-error");
       errBox.innerHTML = "";
       try {
-        const res = await fetch("/api/admin/totals", {
-          headers: { "X-Admin-Pin": pin },
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Invalid PIN.");
-        savedAdminPin = pin;
-        document.getElementById("admin-lock-card").classList.add("hidden");
-        document.getElementById("admin-dashboard").classList.remove("hidden");
-
-        document.getElementById("admin-stats").innerHTML = `
-          <div class="stat-card"><span>Adults Claimed</span><strong>${data.parent_count} / ${data.max_adults}</strong></div>
-          <div class="stat-card"><span>Kids Claimed</span><strong>${data.kid_count} / ${data.max_kids}</strong></div>
-          <div class="stat-card"><span>Total Spots</span><strong>${data.total_people} / ${data.max_total}</strong></div>
-          <div class="stat-card"><span>Raffle Tickets</span><strong>${data.total_tickets}</strong></div>
-        `;
-
-        const categories = [
-          { title: "Coats", map: data.size_counts.coats },
-          { title: "Gloves", map: data.size_counts.gloves },
-          { title: "Hats", map: data.size_counts.hats },
-        ];
-        document.getElementById("size-tables").innerHTML = categories.map(c => {
-          const rows = Object.entries(c.map)
-            .map(([sz, cnt]) => `<tr><td>${sz}</td><td><strong>${cnt}</strong></td></tr>`)
-            .join("") || `<tr><td colspan="2" style="color:var(--muted);">None yet</td></tr>`;
-          return `<table><thead><tr><th>${c.title} Size</th><th>Qty</th></tr></thead><tbody>${rows}</tbody></table>`;
-        }).join("");
-
-        document.getElementById("families-tbody").innerHTML = data.families.map(f => {
-          const contact = f.parents[0]?.name || "";
-          const sizes = [...f.parents, ...f.kids]
-            .map(p => `${p.name} (${p.coat}/${p.glove}/${p.hat})`)
-            .join(", ");
-          const addr = [f.address, f.city, f.zip_code].filter(Boolean).join(", ");
-          return `
-            <tr>
-              <td><strong>${contact}</strong></td>
-              <td>${f.formatted_phone}</td>
-              <td>${addr || "-"}</td>
-              <td><strong>${f.share_code}</strong></td>
-              <td>${f.raffle_tickets}</td>
-              <td>${sizes}</td>
-            </tr>
-          `;
-        }).join("");
+        await fetchAndRenderAdmin(pin);
       } catch (err) {
         errBox.innerHTML = `<div class="alert alert-error">${err.message}</div>`;
+      }
+    }
+
+    async function deleteFamily(familyId) {
+      if (!confirm("Delete this test household and free up their adult/kid spots?")) return;
+      const box = document.getElementById("draw-result");
+      try {
+        const res = await fetch(`/api/admin/families/${familyId}`, {
+          method: "DELETE",
+          headers: { "X-Admin-Pin": savedAdminPin },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Delete failed.");
+        box.innerHTML = `<div class="alert alert-success">Household removed and spots freed up.</div>`;
+        await fetchAndRenderAdmin(savedAdminPin);
+        await loadSpots();
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error">${err.message}</div>`;
+      }
+    }
+
+    async function resetAllSignups() {
+      if (!confirm("Delete ALL signups and restart the count back to 50 adults and 50 kids?")) return;
+      const box = document.getElementById("draw-result");
+      try {
+        const res = await fetch("/api/admin/reset", {
+          method: "POST",
+          headers: { "X-Admin-Pin": savedAdminPin },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Reset failed.");
+        box.innerHTML = `<div class="alert alert-success">All test accounts deleted. Count restarted to 50 adults &amp; 50 kids (100 total).</div>`;
+        await fetchAndRenderAdmin(savedAdminPin);
+        await loadSpots();
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error">${err.message}</div>`;
       }
     }
 
